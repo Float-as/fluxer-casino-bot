@@ -1,0 +1,9 @@
+services:
+  roles-bot:
+    container_name: fluxer-casino-bot
+    restart: no
+    build: .
+    volumes:
+      - ./db/casino.db:/app/casino.db
+    env_file:
+      - .env
