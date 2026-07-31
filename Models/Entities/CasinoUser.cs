@@ -10,7 +10,8 @@ public class CasinoUser
     public ulong UserId { get; set; }
     
     [Required]
-    public string UserName { get; set; }
+    [MaxLength(256)]
+    public string? UserName { get; set; }
 
     [Required]
     public ulong WheelSpinsCount { get; set; }
@@ -25,7 +26,7 @@ public class CasinoUser
     [Required]
     public ulong RouletteRounds { get; set; }
     [Required]
-    public ulong RouletteWon { get; set; }
+    public ulong RouletteRoundsWon { get; set; }
     [Required]
     public decimal RouletteWinnings { get; set; }
 

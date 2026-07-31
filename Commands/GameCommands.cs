@@ -1,4 +1,7 @@
-﻿using CasinoBot.Models.Entities.Roulette;
+﻿using CasinoBot.Helpers;
+using CasinoBot.Models;
+using CasinoBot.Models.Entities.Roulette;
+using CasinoBot.Models.Roulette;
 using CasinoBot.Services;
 using Fluxer.Net;
 using Fluxer.Net.Commands;
@@ -28,7 +31,7 @@ public class GameCommands(
             return;
         }
         
-        _ = RunRouletteGameAsync(game, message);
+        await RunRouletteGameAsync(game, message);
     }
     
     private async Task RunRouletteGameAsync(RouletteGame game, Message message)
@@ -53,54 +56,136 @@ public class GameCommands(
 
             await Task.Delay(1000);
         }
-
-        // Betting closed
-        /*
+        
         await casinoDatabaseService.UpdateRouletteStatus(
             game.Id,
             RouletteGameStatus.Spinning);
-        */
-        // await StartSpinAsync(message);
-    }
+        
+        var winningNumber = await StartSpinAsync(message);
 
+        var bets = await casinoDatabaseService.GetRouletteBets(game.Id);
+
+        var results = new List<RouletteBetResult>();
+
+        foreach (var bet in bets)
+        {
+            var payout = RouletteHelper.CalculatePayout(
+                bet,
+                winningNumber);
+
+            results.Add(new RouletteBetResult
+            {
+                Bet = bet,
+                Payout = payout
+            });
+
+            if (payout > 0)
+            {
+                await casinoDatabaseService.AddBalance(
+                    bet.UserId,
+                    payout + bet.Amount,
+                    CasinoGameType.Roulette);
+            }
+        }
+        
+        await casinoDatabaseService.FinishRouletteGame(
+            game.Id,
+            winningNumber);
+        
+        var resultEmbed = BuildRouletteResultEmbed(
+            winningNumber,
+            results);
+
+        await message.ModifyAsync(new UpdateMessageRequest
+        {
+            Embeds = [ resultEmbed ]
+        });
+    }
+    
+    private async Task<int> StartSpinAsync(Message message)
+    {
+        await message.ModifyAsync(new UpdateMessageRequest
+        {
+            Embeds =
+            [
+                new EmbedBuilder()
+                    .WithColor(0xF1C40F)
+                    .WithTitle("🎰 Roulette")
+                    .WithDescription("**The wheel is spinning...**")
+                    .WithImageUrl($"{Context.Client.Config.MediaUrl}/attachments/{Context.Guild!.Id}/{1532830224910123008}/roulette-spin.gif")
+                    .Build()
+            ]
+        });
+
+        await Task.Delay(TimeSpan.FromSeconds(6));
+
+        int winner = Random.Shared.Next(37);
+
+        var resultEmbed = new EmbedBuilder()
+            .WithColor(0x2ECC71)
+            .WithTitle("🎰 Roulette")
+            .WithDescription(
+                $"""
+                 ## Winning Number
+
+                 **{winner} {RouletteHelper.GetColorEmoji(winner)}**
+                 """)
+            .WithCurrentTimestamp()
+            .Build();
+
+        await message.ModifyAsync(new UpdateMessageRequest
+        {
+            Embeds = [resultEmbed]
+        });
+
+        return winner;
+    }
+    
     private EmbedRequest BuildRouletteGameTemplate(RouletteGameStatus status, uint seconds, uint players, decimal totalBets)
     {
-        return new EmbedBuilder()
+        var embed = new EmbedBuilder()
             .WithColor(0x2ECC71)
             .WithAuthor(
                 Context.Gateway.CurrentUser!.DisplayName,
                 iconUrl: Context.Gateway.CurrentUser.GetAvatarUrl())
             .WithTitle("Roulette")
-            .WithDescription(GetRouletteGameTemplate(status, seconds,players,totalBets))
-            .AddField(
-                "Available Bets",
-                """
-                🔴 **Red** — 1:1
-                ⚫ **Black** — 1:1
-                🟢 **Green (0)** — 35:1
+            .WithDescription(GetRouletteGameTemplate(status, seconds, players, totalBets));
 
-                ⚖️ **Even** — 1:1
-                ⚖️ **Odd** — 1:1
+        if (status == RouletteGameStatus.Betting)
+        {
+            embed.AddField(
+                    "Available Bets",
+                    """
+                    🔴 **Red** — 1:1
+                    ⚫ **Black** — 1:1
+                    🟢 **Green (0)** — 35:1
 
-                ⬇️ **Low (1-18)** — 1:1
-                ⬆️ **High (19-36)** — 1:1
+                    ⚖️ **Even** — 1:1
+                    ⚖️ **Odd** — 1:1
 
-                🎯 **Single Number** — 35:1
+                    ⬇️ **Low (1-18)** — 1:1
+                    ⬆️ **High (19-36)** — 1:1
 
-                📊 **Dozens (1-12 / 13-24 / 25-36)** — 2:1
-                """,
-                inline: false)
-            .AddField(
-                "How to Bet",
-                """
-                Use the buttons below or:
-                `!cr bet <type> <amount>`
+                    🎯 **Single Number** — 35:1
 
-                Examples:
-                `!cr bet red 100`
-                `!cr bet number 17 50`
-                """,
-                inline: false)
+                    📊 **Dozens (1-12 / 13-24 / 25-36)** — 2:1
+                    """,
+                    inline: false)
+                .AddField(
+                    "How to Bet",
+                    """
+                    Use the buttons below or:
+                    `!cr bet <type> <amount>`
+
+                    Examples:
+                    `!cr bet red 100`
+                    `!cr bet number 17 50`
+                    """,
+                    inline: false)
+                .WithImageUrl($"{Context.Client.Config.MediaUrl}/attachments/{Context.Guild!.Id}/1532844171440685056/roulette-board.png");
+        }
+
+        return embed
             .WithFooter("Roulette Game")
             .WithCurrentTimestamp()
             .Build();
@@ -117,11 +202,67 @@ public class GameCommands(
                     _ => "Game was cancelled!"
                 }}**
 
-                Place your bets before the wheel starts spinning.
+                {status switch
+                {
+                    RouletteGameStatus.Betting => "Place your bets before the wheel starts spinning.",
+                    RouletteGameStatus.Spinning => "The roulette wheel is spinning!",
+                    _ => "Game has been cancelled."
+                }}
 
-                ⏱️ Time remaining: **{seconds} seconds**
+                {(status == RouletteGameStatus.Betting ? $"⏱️ Time remaining: **{seconds} seconds**" : "")}
                 🎯 Current players: **{players}**
                 💰 Total bets: **$ {bets}**
                 """;
+    }
+    
+    private EmbedRequest BuildRouletteResultEmbed(
+        int winningNumber,
+        List<RouletteBetResult> results)
+    {
+        var color = RouletteHelper.IsRed(winningNumber)
+            ? 0xE74C3C
+            : winningNumber == 0
+                ? 0x2ECC71
+                : 0x1E1E1E;
+
+        var embed = new EmbedBuilder()
+            .WithColor(color)
+            .WithTitle("🎰 Roulette Result")
+            .WithDescription(
+                $"""
+                 ## Winning Number
+
+                 **{winningNumber} {RouletteHelper.GetColorEmoji(winningNumber)}**
+                 """);
+
+        if (results.Count == 0)
+        {
+            embed.AddField(
+                "Bets",
+                "No bets placed.",
+                false);
+
+            return embed.Build();
+        }
+
+        var betsText = string.Join(
+            "\n",
+            results.Select(x =>
+            {
+                var status = x.Won
+                    ? $"✅ Won **${x.Payout + x.Bet.Amount}**"
+                    : "❌ Lost";
+
+                return $"<@{x.Bet.UserId}> — {RouletteHelper.FormatBet(x.Bet)} — {status}";
+            }));
+
+        embed.AddField(
+            "Placed Bets",
+            betsText.Length > 1024
+                ? betsText[..1020] + "..."
+                : betsText,
+            false);
+
+        return embed.Build();
     }
 }

@@ -12,17 +12,17 @@ public interface ICasinoDatabaseService
 {
     Task EnsureUsersCreated(List<GuildMember> guildMembers);
     Task DeleteOrphanedUsers(List<GuildMember> guildMembers);
-    Task<ulong> IncrementWheelSpinsCountAsync(ulong userId);
-    Task<ulong> IncrementBlackjackRoundCountAsync(ulong userId);
-    Task<ulong> IncrementRouletteRoundCountAsync(ulong userId);
-    Task<decimal> AddBalanceAsync(ulong userId, decimal amount);
     Task<decimal> GetBalanceAsync(ulong userId);
-    Task<UpdateStatsResponse> UpdateStatsAsync(ulong userId, ulong spins, decimal blackjackWin, decimal rouletteWin);
     Task<CasinoUser?> GetProfile(ulong userId);
     Task<CasinoUser?> GetProfile(string username);
     Task<RouletteGame?> CreateRouletteGame(ulong messageId);
     Task<uint> GetRoulettePlayerCount(Guid gameId);
     Task<decimal> GetRouletteTotalBets(Guid gameId);
+    Task<bool> UpdateRouletteStatus(Guid gameId, RouletteGameStatus status);
+    Task<List<RouletteBet>> GetRouletteBets(Guid gameId);
+    Task AddBalance(ulong betUserId, decimal betAmount, CasinoGameType gameType);
+    Task FinishRouletteGame(Guid gameId, int winningNumber);
+    Task<RouletteGame?> GetActiveRouletteGame();
 }
 
 public class CasinoDatabaseService(
@@ -30,54 +30,6 @@ public class CasinoDatabaseService(
     ILogger<CasinoDatabaseService> logger)
     : ICasinoDatabaseService
 {
-    public async Task<ulong> IncrementWheelSpinsCountAsync(ulong userId)
-    {
-        await using var context = await contextFactory.CreateDbContextAsync();
-        
-        var user = await context.Users.FindAsync(userId);
-        if (user == null) throw new InvalidOperationException("User not found");
-
-        ++user.WheelSpinsCount;
-        await context.SaveChangesAsync();
-        return user.WheelSpinsCount;
-    }
-
-    public async Task<ulong> IncrementBlackjackRoundCountAsync(ulong userId)
-    {
-        await using var context = await contextFactory.CreateDbContextAsync();
-        
-        var user = await context.Users.FindAsync(userId);
-        if (user == null) throw new InvalidOperationException("User not found");
-
-        ++user.BlackjackRounds;
-        await context.SaveChangesAsync();
-        return user.BlackjackRounds;
-    }
-
-    public async Task<ulong> IncrementRouletteRoundCountAsync(ulong userId)
-    {
-        await using var context = await contextFactory.CreateDbContextAsync();
-        
-        var user = await context.Users.FindAsync(userId);
-        if (user == null) throw new InvalidOperationException("User not found");
-
-        ++user.RouletteRounds;
-        await context.SaveChangesAsync();
-        return user.RouletteRounds;
-    }
-
-    public async Task<decimal> AddBalanceAsync(ulong userId, decimal amount)
-    {
-        await using var context = await contextFactory.CreateDbContextAsync();
-        
-        var user = await context.Users.FindAsync(userId);
-        if (user == null) throw new InvalidOperationException("User not found");
-
-        user.Balance += amount;
-        await context.SaveChangesAsync();
-        return user.Balance;
-    }
-
     public async Task<decimal> GetBalanceAsync(ulong userId)
     {
         await using var context = await contextFactory.CreateDbContextAsync();
@@ -85,32 +37,6 @@ public class CasinoDatabaseService(
         var user = await context.Users.FindAsync(userId);
 
         return user?.Balance ?? throw new InvalidOperationException("User not found");
-    }
-
-    public async Task<UpdateStatsResponse> UpdateStatsAsync(
-        ulong userId, 
-        ulong spins, 
-        decimal blackjackWin,
-        decimal rouletteWin)
-    {
-        await using var context = await contextFactory.CreateDbContextAsync();
-        
-        var user = await context.Users.FindAsync(userId);
-        if (user == null) throw new InvalidOperationException("User not found");
-
-        user.WheelSpinsCount += spins;
-        user.BlackjackWinnings += blackjackWin;
-        user.RouletteWinnings += rouletteWin;
-
-        await context.SaveChangesAsync();
-
-        return new UpdateStatsResponse
-        {
-            Spins = user.WheelSpinsCount,
-            BlackjackWin = user.BlackjackWinnings,
-            RouletteWin = user.RouletteWinnings,
-            Balance = user.Balance
-        };
     }
 
     public async Task<CasinoUser?> GetProfile(ulong userId)
@@ -183,6 +109,108 @@ public class CasinoDatabaseService(
             .SumAsync();
 
         return betSum;
+    }
+
+    public async Task<bool> UpdateRouletteStatus(Guid gameId, RouletteGameStatus status)
+    {
+        await using var context = await contextFactory.CreateDbContextAsync();
+        await using var transaction = await context.Database.BeginTransactionAsync();
+
+        try
+        {
+            var game = await context.RouletteGames.FirstOrDefaultAsync(x => x.Id == gameId);
+
+            if (game == null)
+            {
+                logger.LogError("Failed to find ongoing game.");
+                return false;
+            }
+            
+            game.Status = RouletteGameStatus.Spinning;
+
+            await context.SaveChangesAsync();
+            await transaction.CommitAsync();
+
+            return true;
+        }
+        catch (Exception ex)
+        {
+            await transaction.RollbackAsync();
+            logger.LogError(ex, "Failed to update roulette game status!");
+        }
+
+        return false;
+    }
+
+    public async Task<List<RouletteBet>> GetRouletteBets(Guid gameId)
+    {
+        await using var context = await contextFactory.CreateDbContextAsync();
+
+        return await context.RouletteBets
+            .Where(x => x.GameId == gameId)
+            .ToListAsync();
+    }
+
+    public async Task AddBalance(ulong betUserId, decimal betAmount, CasinoGameType gameType)
+    {
+        await using var context = await contextFactory.CreateDbContextAsync();
+        await using var transaction = await context.Database.BeginTransactionAsync();
+
+        try
+        {
+            var user = await context.Users.FirstOrDefaultAsync(x => x.UserId == betUserId);
+
+            if (user == null)
+            {
+                logger.LogError("Failed to find bet user!");
+                return;
+            }
+
+            ++user.RouletteRoundsWon;
+            user.Balance += betAmount;
+
+            await context.SaveChangesAsync();
+            await transaction.CommitAsync();
+        }
+        catch (Exception ex)
+        {
+            await transaction.RollbackAsync();
+            logger.LogError(ex, "Failed to add balance!");
+        }
+    }
+
+    public async Task FinishRouletteGame(Guid gameId, int winningNumber)
+    {
+        await using var context = await contextFactory.CreateDbContextAsync();
+        await using var transaction = await context.Database.BeginTransactionAsync();
+
+        try
+        {
+            var game = await context.RouletteGames.FirstOrDefaultAsync(x => x.Id == gameId);
+
+            if (game == null)
+            {
+                logger.LogError("Failed to find a roulette game to finish.");
+                return;
+            }
+            
+            game.Status = RouletteGameStatus.Finished;
+
+            await context.SaveChangesAsync();
+            await transaction.CommitAsync();
+        }
+        catch (Exception ex)
+        {
+            await transaction.RollbackAsync();
+            logger.LogError(ex, "Failed to finish roulette game!");
+        }
+    }
+
+    public async Task<RouletteGame?> GetActiveRouletteGame()
+    {
+        await using var context = await contextFactory.CreateDbContextAsync();
+
+        return await context.RouletteGames.FirstOrDefaultAsync(x => x.Status != RouletteGameStatus.Finished);
     }
 
     public async Task EnsureUsersCreated(List<GuildMember> guildMembers)

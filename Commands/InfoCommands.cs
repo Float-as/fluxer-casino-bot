@@ -135,7 +135,7 @@ public class InfoCommands(
             .AddField("Wheelspins", $"**{profile.WheelSpinsCount}**", true)
             .AddField("Blackjack rounds ",
                 $"**{profile.BlackjackRounds}** played / **{profile.BlackjackRoundsWon}** won", true)
-            .AddField("Roulette rounds ", $"**{profile.RouletteRounds}** played / **{profile.RouletteWon}** won", true)
+            .AddField("Roulette rounds ", $"**{profile.RouletteRounds}** played / **{profile.RouletteRoundsWon}** won", true)
             .AddField("Blackjack winnings ", $"**$ {profile.BlackjackWinnings}**", true)
             .AddField("Roulette winnings ", $"**$ {profile.RouletteWinnings}**", true)
             .WithFooter("Casino")
