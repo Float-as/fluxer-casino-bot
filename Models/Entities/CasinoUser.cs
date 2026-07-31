@@ -18,10 +18,14 @@ public class CasinoUser
     [Required]
     public ulong BlackjackRounds { get; set; }
     [Required]
+    public ulong BlackjackRoundsWon { get; set; }
+    [Required]
     public decimal BlackjackWinnings { get; set; }
 
     [Required]
     public ulong RouletteRounds { get; set; }
+    [Required]
+    public ulong RouletteWon { get; set; }
     [Required]
     public decimal RouletteWinnings { get; set; }
 

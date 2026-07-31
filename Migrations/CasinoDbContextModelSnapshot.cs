@@ -29,6 +29,9 @@ namespace CasinoBot.Migrations
                     b.Property<ulong>("BlackjackRounds")
                         .HasColumnType("INTEGER");
 
+                    b.Property<ulong>("BlackjackRoundsWon")
+                        .HasColumnType("INTEGER");
+
                     b.Property<decimal>("BlackjackWinnings")
                         .HasColumnType("TEXT");
 
@@ -44,6 +47,9 @@ namespace CasinoBot.Migrations
                     b.Property<decimal>("RouletteWinnings")
                         .HasColumnType("TEXT");
 
+                    b.Property<ulong>("RouletteWon")
+                        .HasColumnType("INTEGER");
+
                     b.Property<string>("UserName")
                         .IsRequired()
                         .HasColumnType("TEXT");
@@ -57,6 +63,65 @@ namespace CasinoBot.Migrations
                         .IsUnique();
 
                     b.ToTable("Users");
+                });
+
+            modelBuilder.Entity("CasinoBot.Models.Entities.Roulette.RouletteBet", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<decimal>("Amount")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("BetType")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<Guid>("GameId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<uint?>("Number")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<ulong>("UserId")
+                        .HasColumnType("INTEGER");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Id")
+                        .IsUnique();
+
+                    b.ToTable("RouletteBets");
+                });
+
+            modelBuilder.Entity("CasinoBot.Models.Entities.Roulette.RouletteGame", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("EndsAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<ulong>("MessageId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<DateTime>("StartedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("Status")
+                        .HasMaxLength(256)
+                        .HasColumnType("INTEGER");
+
+                    b.Property<uint>("WinningNumber")
+                        .HasColumnType("INTEGER");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Id")
+                        .IsUnique();
+
+                    b.ToTable("RouletteGames");
                 });
 #pragma warning restore 612, 618
         }

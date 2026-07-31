@@ -1,11 +1,12 @@
-﻿using Fluxer.Net;
+﻿using CasinoBot.Config;
+using Fluxer.Net;
 using Fluxer.Net.Commands;
 using Fluxer.Net.Gateway.Data;
 using Fluxer.Net.Gateway.Data.Guilds;
 using Fluxer.Net.Gateway.Data.Messages;
 using Fluxer.Net.Rest;
 using Microsoft.Extensions.Logging;
-using Serilog;
+using Microsoft.Extensions.Options;
 
 namespace CasinoBot.Services;
 
@@ -17,6 +18,7 @@ public interface IGatewayService
 public class GatewayService(
     FluxerClient client, 
     CommandService commandService,
+    IOptions<BotConfig> botConfig,
     ICasinoDatabaseService casinoDatabaseService,
     ILogger<GatewayService> logger) : IGatewayService
 {
@@ -31,16 +33,12 @@ public class GatewayService(
 
     private async void OnGuildCreated(GuildGatewayData data)
     {
-        logger.LogInformation("Ensuring users are created...");
-
         var members = new List<GuildMember>();
-
-        var queryParams = new RestClientQueryParams()
-            .Add(QueryParams.Limit, 1000);
+        var queryParams = new RestClientQueryParams();
 
         while (true)
         {
-            var page = (await client.Rest.GetMembersAsync(data.Id, queryParams))
+            var page = (await client.Rest.GetMembersAsync(data.Id, 1000, null, queryParams))
                 .ToList();
 
             if (page.Count == 0)
@@ -52,20 +50,28 @@ public class GatewayService(
 
             await Task.Delay(200);
         }
+
+        var nonBots = members.Where(x => !x.User.IsBot).ToList();
         
-        await casinoDatabaseService.EnsureUsersCreated([.. members.Where(x => !x.User.IsBot)]);
-        // TODO: Delete orphan users
+        logger.LogInformation("Ensuring users are created...");
+        await casinoDatabaseService.EnsureUsersCreated([.. nonBots]);
+        logger.LogInformation("Ensuring no orphaned users...");
+        await casinoDatabaseService.DeleteOrphanedUsers([.. nonBots]);
     }
 
     private async void HandleMessageCreate(MessageGatewayData data)
     {
-        if (data.Author.IsBot)
-            return;
-        
-        int argPos = 0;
-        if (data.Content?.StartsWith('!') == true)
+        try
         {
-            argPos = 1;
+            if (data.Author.IsBot)
+                return;
+
+            if (data.ChannelId != botConfig.Value.CasinoChannelId)
+                return;
+
+            if (data.Content?.StartsWith('!') != true) return;
+        
+            var argPos = 1;
             
             var context = new CommandContext(client, data);
             
@@ -73,8 +79,12 @@ public class GatewayService(
             
             if (!result.IsSuccess)
             {
-                Log.Warning("Command failed: {Error}", result.Error);
+                logger.LogError(result.Error, "Command failed");
             }
+        }
+        catch (Exception ex)
+        {
+            logger.LogError(ex, "An error occurred while handling command service creation.");
         }
     }
 

@@ -1,4 +1,4 @@
-﻿using System.Reflection;
+﻿using CasinoBot.Commands;
 using CasinoBot.Config;
 using CasinoBot.Database;
 using CasinoBot.Services;
@@ -47,6 +47,10 @@ var host = Host.CreateDefaultBuilder(args)
             config.GuildId = ulong.TryParse(Environment.GetEnvironmentVariable("GUILD_ID"), out var pid) 
                 ? pid 
                 : throw new InvalidOperationException("Invalid GUILD_ID");
+            
+            config.CasinoChannelId = ulong.TryParse(Environment.GetEnvironmentVariable("CASINO_CHANNEL_ID"), out var cid) 
+                ? cid 
+                : throw new InvalidOperationException("Invalid CASINO_CHANNEL_ID");
 
             config.BotToken = Environment.GetEnvironmentVariable("BOT_TOKEN")
                 ?? throw new InvalidOperationException("BOT_TOKEN missing");
@@ -56,6 +60,9 @@ var host = Host.CreateDefaultBuilder(args)
 
             config.FluxerGateway = Environment.GetEnvironmentVariable("FLUXER_GATEWAY")
                 ?? throw new InvalidOperationException("FLUXER_GATEWAY missing");
+            
+            config.FluxerMedia = Environment.GetEnvironmentVariable("FLUXER_MEDIA")
+                                   ?? throw new InvalidOperationException("FLUXER_MEDIA missing");
         });
         
         services.AddSingleton<FluxerClient>(provider =>
@@ -70,21 +77,23 @@ var host = Host.CreateDefaultBuilder(args)
                     RestSerilog = serilogLogger,
                     EnableRateLimiting = config.UseRateLimiting,
                     FluxerApiBaseUrl = config.FluxerApi,
-                    FluxerGatewayUrl = config.FluxerGateway
+                    FluxerGatewayUrl = config.FluxerGateway,
+                    MediaUrl = config.FluxerMedia
                 });
         });
         
-        var commands = new CommandService(
+        services.AddSingleton<CommandService>(provider => new CommandService(
             logger: serilogLogger,
-            services: null
-        );
+            services: provider
+        ));
         
-        Task.Run(async () => await commands.AddModulesAsync(Assembly.GetExecutingAssembly()));
+        services.AddTransient<InfoCommands>();
+        services.AddTransient<UtilityCommands>();
+        services.AddTransient<GameCommands>();
         
         services.AddDbContextFactory<CasinoDbContext>(options =>
         {
-            options.UseSqlite(
-                "Data Source=/app/db/casino.db;Cache=Shared;Default Timeout=30",
+            options.UseSqlite("Data Source=/app/db/casino.db;Cache=Shared;Default Timeout=30",
                 sqlite =>
                 {
                     sqlite.CommandTimeout(30);
@@ -93,8 +102,8 @@ var host = Host.CreateDefaultBuilder(args)
         
         services.AddSingleton<ICasinoDatabaseService, CasinoDatabaseService>();
         services.AddSingleton<IGatewayService, GatewayService>();
+        
         services.AddHostedService<BotService>();
-        services.AddSingleton(commands);
     })
     .Build();
 
