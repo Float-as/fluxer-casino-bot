@@ -16,6 +16,7 @@ public interface ICasinoDatabaseService
     Task<CasinoUser?> GetProfile(ulong userId);
     Task<CasinoUser?> GetProfile(string username);
     Task<RouletteGame?> CreateRouletteGame(ulong messageId);
+    Task<RouletteBet?> CreateRouletteBet(RouletteBet bet);
     Task<uint> GetRoulettePlayerCount(Guid gameId);
     Task<decimal> GetRouletteTotalBets(Guid gameId);
     Task<bool> UpdateRouletteStatus(Guid gameId, RouletteGameStatus status);
@@ -85,6 +86,16 @@ public class CasinoDatabaseService(
         }
 
         return null;
+    }
+
+    public async Task<RouletteBet?> CreateRouletteBet(RouletteBet bet)
+    {
+        await using var context = await contextFactory.CreateDbContextAsync();
+
+        await context.RouletteBets.AddAsync(bet);
+        await context.SaveChangesAsync();
+
+        return bet;
     }
 
     public async Task<uint> GetRoulettePlayerCount(Guid gameId)

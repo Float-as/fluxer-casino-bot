@@ -175,11 +175,13 @@ public class GameCommands(
                     "How to Bet",
                     """
                     Use the buttons below or:
-                    `!cr bet <type> <amount>`
+                    `!cr bet <type> <amount> <numbers>`
 
                     Examples:
-                    `!cr bet red 100`
-                    `!cr bet number 17 50`
+                    `!cr bet 120 red`
+                    `!cr bet 250 number 17,36,12`
+                    `!cr bet 250 number 17`
+                    `!cr bet 500 dozen1`
                     """,
                     inline: false)
                 .WithImageUrl($"{Context.Client.Config.MediaUrl}/attachments/{Context.Guild!.Id}/1532844171440685056/roulette-board.png");
